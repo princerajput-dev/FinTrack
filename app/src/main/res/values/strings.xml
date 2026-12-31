@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">FinTrack</string>
+    <string name="widget_renewals_description">Expected monthly spend and upcoming renewals from FinTrack (offline).</string>
+    <string name="widget_error_fallback_message">Tap to view upcoming renewals.</string>
+</resources>

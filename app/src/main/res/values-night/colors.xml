@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fintrack_bg">#0D0E10</color>
+    <color name="fintrack_surface">#181A1E</color>
+    <color name="fintrack_ink">#FFFFFF</color>
+    <color name="fintrack_accent">#10B981</color>
+</resources>
