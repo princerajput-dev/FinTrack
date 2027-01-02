@@ -112,6 +112,10 @@ class ExpenseRepositoryImpl @Inject constructor(
 
         val zoneId = ZoneId.systemDefault()
         val currentDueDate = SubscriptionCalculations.dueDateOf(current, zoneId)
+        // Once a cycle is paid, don't let reopening the dialog record the next cycle early.
+        if (current.lastPaymentId != null && currentDueDate.isAfter(Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate())) {
+            return@runInTransaction false
+        }
         val currentDueIso = SubscriptionCalculations.localDateToIso(currentDueDate)
         val paymentId = SubscriptionCalculations.paymentTransactionId(
             subscriptionId = current.id,

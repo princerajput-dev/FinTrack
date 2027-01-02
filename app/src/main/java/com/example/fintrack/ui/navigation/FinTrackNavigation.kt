@@ -72,7 +72,6 @@ import com.example.fintrack.ui.overlays.SubscriptionDetailsDialog
 import com.example.fintrack.ui.overlays.SubscriptionEditorDialog
 import com.example.fintrack.data.preferences.AppThemeMode
 import com.example.fintrack.ui.screens.ActivityScreen
-import com.example.fintrack.ui.screens.AnalyticsScreen
 import com.example.fintrack.ui.screens.ExpenseDetailsScreen
 import com.example.fintrack.ui.screens.GoalsScreen
 import com.example.fintrack.ui.screens.HomeScreen
@@ -89,7 +88,6 @@ data object SplashRoute : FinTrackRoute
 data object HomeRoute : FinTrackRoute
 data object SubscriptionsRoute : FinTrackRoute
 data object ActivityRoute : FinTrackRoute
-data object AnalyticsRoute : FinTrackRoute
 data object SettingsRoute : FinTrackRoute
 data object GoalsRoute : FinTrackRoute
 data class ExpenseDetailsRoute(val transactionId: String) : FinTrackRoute
@@ -168,7 +166,7 @@ class FinTrackTopLevelBackStack(startKey: FinTrackRoute) {
                     var currentTop: FinTrackRoute? = null
                     restored.forEach { route ->
                         val isTopLevel = route in listOf(
-                            SplashRoute, HomeRoute, SubscriptionsRoute, ActivityRoute, AnalyticsRoute, GoalsRoute
+                            SplashRoute, HomeRoute, SubscriptionsRoute, ActivityRoute, GoalsRoute
                         )
                         if (isTopLevel) {
                             currentTop = route
@@ -192,7 +190,6 @@ class FinTrackTopLevelBackStack(startKey: FinTrackRoute) {
             HomeRoute -> "home"
             SubscriptionsRoute -> "subscriptions"
             ActivityRoute -> "activity"
-            AnalyticsRoute -> "analytics"
             SettingsRoute -> "settings"
             GoalsRoute -> "goals"
             is ExpenseDetailsRoute -> "details:${Uri.encode(route.transactionId)}"
@@ -212,7 +209,6 @@ class FinTrackTopLevelBackStack(startKey: FinTrackRoute) {
             value == "home" -> HomeRoute
             value == "subscriptions" -> SubscriptionsRoute
             value == "activity" -> ActivityRoute
-            value == "analytics" -> AnalyticsRoute
             value == "settings" -> SettingsRoute
             value == "goals" -> GoalsRoute
             value == "date-range" -> DateRangeOverlayRoute
@@ -398,10 +394,10 @@ fun FinTrackApp(
 
     val currentTopKey = navState.backStack.lastOrNull()
     val showBottomBar = when (currentTopKey) {
-        HomeRoute, SubscriptionsRoute, ActivityRoute, AnalyticsRoute, GoalsRoute,
+        HomeRoute, SubscriptionsRoute, ActivityRoute, GoalsRoute,
         DateRangeOverlayRoute, LogExpenseOverlayRoute,
         is SubscriptionEditorRoute, is SubscriptionDetailsRoute, is DeleteSubscriptionRoute ->
-            navState.topLevelKey in listOf(HomeRoute, SubscriptionsRoute, ActivityRoute, AnalyticsRoute, GoalsRoute) &&
+            navState.topLevelKey in listOf(HomeRoute, SubscriptionsRoute, ActivityRoute, GoalsRoute) &&
                 navState.backStack.none { it is ExpenseDetailsRoute || it == SettingsRoute }
 
         else -> false
@@ -410,7 +406,6 @@ fun FinTrackApp(
     val selectedTab = when (navState.topLevelKey) {
         SubscriptionsRoute -> FinTrackTab.Subscriptions
         ActivityRoute -> FinTrackTab.Activity
-        AnalyticsRoute -> FinTrackTab.Analytics
         else -> FinTrackTab.Home
     }
 
@@ -430,7 +425,6 @@ fun FinTrackApp(
                                     FinTrackTab.Home -> HomeRoute
                                     FinTrackTab.Subscriptions -> SubscriptionsRoute
                                     FinTrackTab.Activity -> ActivityRoute
-                                    FinTrackTab.Analytics -> AnalyticsRoute
                                 }
                                 navState.switchTopLevel(target)
                             }
@@ -454,6 +448,12 @@ fun FinTrackApp(
                         entryProvider = entryProvider {
                             entry<SplashRoute> {
                                 SplashFlowScreen(
+                                    initialCurrencyCode = currencyCode,
+                                    initialThemeMode = themeMode,
+                                    onSelectCurrency = viewModel::setCurrency,
+                                    onSelectThemeMode = viewModel::setThemeMode,
+                                    onSaveMonthlyBudget = { viewModel.saveBudget("MONTHLY", it) },
+                                    onSelectReminderHour = { hour -> viewModel.setReminderTime(hour, 0) },
                                     onFinished = {
                                         viewModel.completeOnboarding {
                                             navState.replaceRoot(HomeRoute)
@@ -469,6 +469,7 @@ fun FinTrackApp(
                                     expectedMonthlySpendByCurrency = uiState.expectedMonthlySpendByCurrency,
                                     expectedDueNext7DaysByCurrency = uiState.expectedDueNext7DaysByCurrency,
                                     recentTransactions = uiState.periodTransactions,
+                                    allTransactions = uiState.allTransactions,
                                     selectedPeriodLabel = uiState.period.label,
                                     expensesText = uiState.formattedTotalExpenses,
                                     monthlyBudget = uiState.monthlyBudget,
@@ -478,6 +479,7 @@ fun FinTrackApp(
                                     notificationsEnabled = notificationsEnabled,
                                     onRequestNotificationPermission = requestNotifications,
                                     onOpenCurrencySelection = { navState.add(CurrencySelectionOverlayRoute) },
+                                    onOpenSettings = { navState.add(SettingsRoute) },
                                     onAddSubscription = { navState.add(SubscriptionEditorRoute()) },
                                     onLogExpense = { navState.add(LogExpenseOverlayRoute) },
                                     onSubscriptionClick = { item ->
@@ -485,7 +487,7 @@ fun FinTrackApp(
                                     },
                                     onNavigateToSubscriptions = { navState.switchTopLevel(SubscriptionsRoute) },
                                     onNavigateToActivity = { navState.switchTopLevel(ActivityRoute) },
-                                    onNavigateToAnalytics = { navState.switchTopLevel(AnalyticsRoute) },
+                                    onNavigateToAnalytics = { navState.switchTopLevel(ActivityRoute) },
                                     contentPadding = innerPadding
                                 )
                             }
@@ -530,38 +532,6 @@ fun FinTrackApp(
                                     onTransactionClick = { item ->
                                         navState.add(ExpenseDetailsRoute(item.id))
                                     },
-                                    contentPadding = innerPadding
-                                )
-                            }
-
-                            entry<AnalyticsRoute> {
-                                AnalyticsScreen(
-                                    selectedPeriodLabel = uiState.period.label,
-                                    incomeText = uiState.formattedTotalIncome,
-                                    expensesText = uiState.formattedTotalExpenses,
-                                    spentText = uiState.formattedBudgetSpent,
-                                    budgetText = uiState.formattedBudget,
-                                    remainingText = uiState.formattedBudgetRemaining,
-                                    overBudgetAmountText = uiState.formattedOverBudgetAmount,
-                                    dailyAverageText = uiState.formattedDailyAverage,
-                                    savingsRateText = "${uiState.savingsRate.toInt()}%",
-                                    topCategoryText = uiState.topSpendingCategory?.name ?: "None",
-                                    budgetProgress = uiState.budgetProgress,
-                                    isOverBudget = uiState.isOverBudget,
-                                    isNearBudgetLimit = uiState.isNearBudgetLimit,
-                                    isBudgetSet = uiState.isBudgetSet,
-                                    categoryBreakdown = uiState.categoryBreakdown,
-                                    trendPoints = uiState.spendingTrendPoints,
-                                    trendLabels = uiState.spendingTrendLabels,
-                                    trendPeriodLabel = uiState.period.label,
-                                    onSaveMonthlyBudget = { viewModel.saveBudget("MONTHLY", it) },
-                                    onSaveCategoryBudget = { key, amount ->
-                                        viewModel.saveBudget(key, amount)
-                                    },
-                                    currencyCode = currencyCode,
-                                    onOpenCurrencySelection = { navState.add(CurrencySelectionOverlayRoute) },
-                                    onOpenSettings = { navState.add(SettingsRoute) },
-                                    onOpenDateRange = { navState.add(DateRangeOverlayRoute) },
                                     contentPadding = innerPadding
                                 )
                             }
@@ -659,7 +629,10 @@ fun FinTrackApp(
                                     SubscriptionDetailsDialog(
                                         subscription = item,
                                         onMarkPaid = {
-                                            viewModel.markSubscriptionPaid(item.id)
+                                            viewModel.markSubscriptionPaid(
+                                                id = item.id,
+                                                expectedDueDateMillis = item.nextDueDate
+                                            )
                                             navState.removeLast()
                                         },
                                         onSnooze = {

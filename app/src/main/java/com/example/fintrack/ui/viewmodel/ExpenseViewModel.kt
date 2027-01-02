@@ -413,8 +413,8 @@ class ExpenseViewModel @Inject constructor(
         reminderScheduler.reconcileAll()
     }
 
-    fun markSubscriptionPaid(id: String) = perform("Could not record payment.") {
-        val recorded = repository.markSubscriptionPaid(id)
+    fun markSubscriptionPaid(id: String, expectedDueDateMillis: Long? = null) = perform("Could not record payment.") {
+        val recorded = repository.markSubscriptionPaid(id, expectedDueDateMillis)
         if (recorded) {
             val updated = repository.getRecurringById(id)
             if (updated != null) {

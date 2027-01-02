@@ -23,16 +23,16 @@ class SubscriptionsScreenTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun homeEmptyStatePromptsFirstSubscription() {
+    fun homeEmptyStateShowsCashFlowDashboardAndLogAction() {
         composeRule.setContent {
             FinTrackTheme(darkTheme = false) {
                 HomeScreen(activeSubscriptions = emptyList())
             }
         }
 
-        composeRule.onNodeWithText("Expected monthly spend").assertIsDisplayed()
-        composeRule.onNodeWithText("No upcoming renewals yet").assertIsDisplayed()
-        composeRule.onNodeWithText("Add your first subscription").assertIsDisplayed()
+        composeRule.onNodeWithText("No transactions yet").assertIsDisplayed()
+        composeRule.onNodeWithText("No spending yet").assertIsDisplayed()
+        composeRule.onNodeWithText("Log transaction").assertIsDisplayed()
     }
 
     @Test

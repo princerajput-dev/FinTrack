@@ -24,8 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DirectionsTransit
 import androidx.compose.material.icons.outlined.EventRepeat
@@ -535,6 +535,7 @@ fun SubscriptionRenewalRow(
         else -> palette.secondaryText
     }
 
+    val hasRecordedPayment = subscription.lastPaymentId != null
     val description = buildString {
         append(subscription.title)
         append(", ")
@@ -543,6 +544,7 @@ fun SubscriptionRenewalRow(
         append(cycle.label.lowercase(Locale.getDefault()))
         append(", ")
         append(timingText)
+        if (hasRecordedPayment) append(", last payment recorded")
     }
 
     Row(
@@ -602,6 +604,16 @@ fun SubscriptionRenewalRow(
         }
 
         Spacer(modifier = Modifier.width(10.dp))
+
+        if (hasRecordedPayment) {
+            Icon(
+                imageVector = Icons.Outlined.CheckCircle,
+                contentDescription = "Last payment recorded",
+                tint = palette.accentGreen,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
@@ -838,8 +850,7 @@ enum class FinTrackTab(
 ) {
     Home("Home", Icons.Outlined.Home),
     Subscriptions("Subscriptions", Icons.Outlined.EventRepeat),
-    Activity("Activity", Icons.AutoMirrored.Outlined.ReceiptLong),
-    Analytics("Insights", Icons.AutoMirrored.Rounded.ShowChart)
+    Activity("Activity", Icons.AutoMirrored.Outlined.ReceiptLong)
 }
 
 @Composable
