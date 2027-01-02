@@ -1,5 +1,4 @@
 package com.example.fintrack.ui.screens
-
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
@@ -81,7 +80,7 @@ private val onboardingPages = listOf(
     OnboardingPageData(
         eyebrow = "SPENDING INSIGHTS",
         title = "Stay ahead of\nyour budget",
-        subtitle = "Compare expected renewals with your actual spending — privately on your phone, with no sign-up."
+        subtitle = "Compare expected renewals with your actual spending and manage your monthly budget with ease."
     )
 )
 

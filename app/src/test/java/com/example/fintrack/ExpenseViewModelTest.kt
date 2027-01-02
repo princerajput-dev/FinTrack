@@ -201,6 +201,70 @@ class ExpenseViewModelTest {
     }
 
     @Test
+    fun budgetCalculationsAndOverBudgetStateWorkCorrectly() = runTest(dispatcher) {
+        val repository = FakeExpenseRepository()
+        val viewModel = ExpenseViewModel(repository, ViewModelTestPreferences())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val now = LocalDate.now()
+        val insidePeriod = now.withDayOfMonth(5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        repository.setTransactions(
+            listOf(
+                TransactionItem("t1", "Groceries", "Store", TransactionCategory.Food, 350.0, timestamp = insidePeriod),
+                TransactionItem("t2", "Rent", "Landlord", TransactionCategory.Housing, 300.0, timestamp = insidePeriod)
+            )
+        )
+        viewModel.setPeriod(ExpensePeriod.currentMonth())
+        advanceUntilIdle()
+
+        // 1. Initial state without monthly budget set
+        var state = viewModel.uiState.value
+        assertEquals(650.0, state.totalExpenses, 0.0)
+        assertEquals(0.0, state.monthlyBudget, 0.0)
+        assertEquals(false, state.isBudgetSet)
+        assertEquals(0f, state.budgetProgress, 0.0f)
+        assertEquals(false, state.isOverBudget)
+        assertEquals(0.0, state.overBudgetAmount, 0.0)
+
+        // 2. Set monthly budget to 500 (spent 650 -> over budget by 150)
+        viewModel.saveBudget("MONTHLY", 500.0)
+        advanceUntilIdle()
+
+        state = viewModel.uiState.value
+        assertEquals(500.0, state.monthlyBudget, 0.0)
+        assertEquals(true, state.isBudgetSet)
+        assertEquals(true, state.isOverBudget)
+        assertEquals(150.0, state.overBudgetAmount, 0.0)
+        assertEquals(0.0, state.budgetRemaining, 0.0)
+        assertTrue(state.budgetProgress > 1.0f)
+
+        // 3. Increase monthly budget to 1000 (spent 650 -> 350 remaining)
+        viewModel.saveBudget("MONTHLY", 1000.0)
+        advanceUntilIdle()
+
+        state = viewModel.uiState.value
+        assertEquals(1000.0, state.monthlyBudget, 0.0)
+        assertEquals(false, state.isOverBudget)
+        assertEquals(0.0, state.overBudgetAmount, 0.0)
+        assertEquals(350.0, state.budgetRemaining, 0.0)
+        assertEquals(0.65f, state.budgetProgress, 0.01f)
+
+        // 4. Set category budget for Food = 200 (spent 350 -> food is over target)
+        viewModel.saveBudget(TransactionCategory.Food.name, 200.0)
+        advanceUntilIdle()
+
+        state = viewModel.uiState.value
+        val foodItem = state.categoryBreakdown.first { it.category == TransactionCategory.Food }
+        assertEquals(350.0, foodItem.spentAmount, 0.0)
+        assertEquals(200.0, foodItem.targetAmount, 0.0)
+        assertTrue(foodItem.spentAmount > foodItem.targetAmount)
+    }
+
+    @Test
     fun reminderTimeUpdatesAndReconciles() = runTest(dispatcher) {
         val prefs = ViewModelTestPreferences()
         val scheduler = FakeReminderScheduler()
@@ -247,8 +311,9 @@ private class FakeReminderScheduler : SubscriptionReminderScheduler {
 private class FakeExpenseRepository : ExpenseRepository {
     private val entries = MutableStateFlow<List<TransactionItem>>(emptyList())
     private val subs = MutableStateFlow<List<RecurringEntity>>(emptyList())
+    private val budgetsMap = MutableStateFlow<Map<String, Double>>(emptyMap())
     override val allExpenses: Flow<List<TransactionItem>> = entries.asStateFlow()
-    override val budgets: Flow<Map<String, Double>> = MutableStateFlow(emptyMap())
+    override val budgets: Flow<Map<String, Double>> = budgetsMap.asStateFlow()
     override val customCategories: Flow<List<CategoryEntity>> = MutableStateFlow(emptyList())
     override val recurringExpenses: Flow<List<RecurringEntity>> = subs.asStateFlow()
     override val totalIncome: Flow<Double> = MutableStateFlow(0.0)
@@ -258,11 +323,15 @@ private class FakeExpenseRepository : ExpenseRepository {
         entries.value = items
     }
 
+    fun setBudgets(map: Map<String, Double>) {
+        budgetsMap.value = map
+    }
+
     override fun getExpenseById(id: String): Flow<TransactionItem?> =
         entries.map { items -> items.firstOrNull { it.id == id } }
 
     override suspend fun insertExpense(item: TransactionItem) {
-        entries.value = entries.value + item
+        entries.value += item
     }
 
     override suspend fun updateExpense(item: TransactionItem) {
@@ -274,7 +343,7 @@ private class FakeExpenseRepository : ExpenseRepository {
     }
 
     override suspend fun importExpenses(items: List<TransactionItem>) {
-        entries.value = entries.value + items
+        entries.value += items
     }
 
     override suspend fun insertCategory(category: CategoryEntity) = Unit
@@ -328,7 +397,9 @@ private class FakeExpenseRepository : ExpenseRepository {
 
     override suspend fun seedInitialDataIfEmpty() = Unit
     override suspend fun seedDemoData() = Unit
-    override suspend fun saveBudget(categoryKey: String, amount: Double) = Unit
+    override suspend fun saveBudget(categoryKey: String, amount: Double) {
+        budgetsMap.value = budgetsMap.value + (categoryKey to amount)
+    }
     override suspend fun deleteAllExpenses() {
         entries.value = emptyList()
     }

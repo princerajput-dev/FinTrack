@@ -65,6 +65,7 @@ class ExpenseViewModel @Inject constructor(
     private val selectedCategory = MutableStateFlow<TransactionCategory?>(null)
     private val selectedIsIncome = MutableStateFlow<Boolean?>(null)
     private val selectedPaymentMethod = MutableStateFlow<PaymentMethod?>(null)
+    private val selectedRecurringOnly = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
     private val loading = MutableStateFlow(true)
     private val retryToken = MutableStateFlow(0)
@@ -140,6 +141,7 @@ class ExpenseViewModel @Inject constructor(
         selectedCategory,
         selectedIsIncome,
         selectedPaymentMethod,
+        selectedRecurringOnly,
         error,
         loading,
         currencyCode
@@ -155,19 +157,46 @@ class ExpenseViewModel @Inject constructor(
         val category = values[5] as TransactionCategory?
         val isIncome = values[6] as Boolean?
         val paymentMethod = values[7] as PaymentMethod?
-        val stateError = values[8] as String?
-        val isLoading = values[9] as Boolean
-        val currency = values[10] as String
+        val recurringOnly = values[8] as Boolean
+        val stateError = values[9] as String?
+        val isLoading = values[10] as Boolean
+        val currency = values[11] as String
 
         val periodTransactions = allTransactions.filter {
             it.timestamp in activePeriod.startTimestamp..activePeriod.endTimestamp
         }
+        val linkedPaymentIds = subscriptions.mapNotNull { it.lastPaymentId }.toSet()
+        val activeRecurringNames = subscriptions
+            .filter { SubscriptionStatus.fromString(it.status) != SubscriptionStatus.CANCELLED }
+            .flatMap { listOf(it.title.trim().lowercase(), it.merchant.trim().lowercase()) }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val recurringTransactionIds = periodTransactions.asSequence()
+            .filter { item ->
+                item.id in linkedPaymentIds ||
+                    item.category == TransactionCategory.Subscriptions ||
+                    item.title.trim().lowercase() in activeRecurringNames ||
+                    item.merchant.trim().lowercase() in activeRecurringNames
+            }
+            .map { it.id }
+            .toSet()
+
         val filtered = periodTransactions.filter { item ->
-            (query.isBlank() || item.title.contains(query, true) ||
-                item.merchant.contains(query, true) || item.note.contains(query, true)) &&
+            val trimmedQuery = query.trim()
+            val matchesQuery = trimmedQuery.isBlank() ||
+                item.title.contains(trimmedQuery, ignoreCase = true) ||
+                item.merchant.contains(trimmedQuery, ignoreCase = true) ||
+                item.note.contains(trimmedQuery, ignoreCase = true) ||
+                item.category.label.contains(trimmedQuery, ignoreCase = true) ||
+                item.paymentMethod.label.contains(trimmedQuery, ignoreCase = true) ||
+                item.amount.toString().contains(trimmedQuery, ignoreCase = true) ||
+                com.example.fintrack.ui.model.formatCurrencyAmount(item.amount, currency)
+                    .contains(trimmedQuery, ignoreCase = true)
+            matchesQuery &&
                 (category == null || item.category == category) &&
                 (isIncome == null || item.isIncome == isIncome) &&
-                (paymentMethod == null || item.paymentMethod == paymentMethod)
+                (paymentMethod == null || item.paymentMethod == paymentMethod) &&
+                (!recurringOnly || item.id in recurringTransactionIds)
         }
         val spentByCategory = periodTransactions.asSequence()
             .filterNot { it.isIncome }
@@ -181,11 +210,16 @@ class ExpenseViewModel @Inject constructor(
                 BudgetCategoryItem(
                     name = itemCategory.label,
                     category = itemCategory,
-                    amountText = formatCurrency(spent, currency),
-                    progress = if (target > 0) (spent / target).toFloat().coerceIn(0f, 1f) else 0f,
-                    targetText = formatCurrency(target, currency)
+                    amountText = com.example.fintrack.ui.model.formatCurrencyAmount(spent, currency),
+                    progress = if (target > 0) (spent / target).toFloat() else 0f,
+                    targetText = com.example.fintrack.ui.model.formatCurrencyAmount(target, currency),
+                    spentAmount = spent,
+                    targetAmount = target
                 )
-            }.sortedByDescending { it.progress }
+            }.sortedWith(
+                compareByDescending<BudgetCategoryItem> { it.spentAmount }
+                    .thenByDescending { it.progress }
+            )
         val trendEnd = minOf(activePeriod.endInclusive, LocalDate.now())
         val recentDays = (6 downTo 0).map { trendEnd.minusDays(it.toLong()) }
         val dailySpend = periodTransactions.asSequence()
@@ -214,6 +248,8 @@ class ExpenseViewModel @Inject constructor(
             selectedCategory = category,
             selectedIsIncome = isIncome,
             selectedPaymentMethod = paymentMethod,
+            selectedRecurringOnly = recurringOnly,
+            recurringTransactionIds = recurringTransactionIds,
             currencyCode = currency,
             subscriptions = subscriptions,
             isLoading = isLoading,
@@ -273,6 +309,15 @@ class ExpenseViewModel @Inject constructor(
 
     fun setPaymentMethodFilter(value: PaymentMethod?) {
         selectedPaymentMethod.value = value
+    }
+
+    fun setRecurringFilter(value: Boolean) {
+        selectedRecurringOnly.value = value
+    }
+
+    fun selectActivityTab(isIncome: Boolean?, recurringOnly: Boolean) {
+        selectedIsIncome.value = isIncome
+        selectedRecurringOnly.value = recurringOnly
     }
 
     fun addCategory(name: String, colorHex: String, isIncome: Boolean) =
@@ -577,14 +622,5 @@ class ExpenseViewModel @Inject constructor(
                 error.value = exception.message ?: fallbackMessage
             }
         }
-    }
-
-    private fun formatCurrency(amount: Double, currencyCode: String): String {
-        val currency = SupportedCurrency.fromCode(currencyCode)
-        val formatter = java.text.NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = if (currency == SupportedCurrency.JPY) 0 else 2
-            maximumFractionDigits = if (currency == SupportedCurrency.JPY) 0 else 2
-        }
-        return "${currency.symbol}${formatter.format(amount)}"
     }
 }

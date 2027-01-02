@@ -106,7 +106,9 @@ data class BudgetCategoryItem(
     val category: TransactionCategory,
     val amountText: String,
     val progress: Float,
-    val targetText: String = ""
+    val targetText: String = "",
+    val spentAmount: Double = 0.0,
+    val targetAmount: Double = 0.0
 )
 
 object FinTrackSampleData {

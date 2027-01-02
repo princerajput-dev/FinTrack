@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -76,12 +75,14 @@ fun AnalyticsScreen(
     spentText: String = "$0",
     budgetText: String = "$0",
     remainingText: String = "$0",
+    overBudgetAmountText: String = "$0",
     dailyAverageText: String = "$0",
     savingsRateText: String = "0%",
     topCategoryText: String = "None",
     budgetProgress: Float = 0f,
     isOverBudget: Boolean = false,
     isNearBudgetLimit: Boolean = false,
+    isBudgetSet: Boolean = false,
     categoryBreakdown: List<BudgetCategoryItem> = emptyList(),
     trendPoints: List<Float> = emptyList(),
     trendLabels: List<String> = emptyList(),
@@ -92,7 +93,10 @@ fun AnalyticsScreen(
     onOpenCurrencySelection: () -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
-    var monthlyBudgetText by remember(budgetText) { mutableStateOf(budgetText.replace(Regex("[^0-9.]"), "")) }
+    var monthlyBudgetText by remember(budgetText) {
+        val digitsOnly = budgetText.replace(Regex("[^0-9.]"), "")
+        mutableStateOf(if ((digitsOnly.toDoubleOrNull() ?: 0.0) > 0) digitsOnly else "")
+    }
 
     Column(
         modifier = Modifier
@@ -145,7 +149,7 @@ fun AnalyticsScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (isOverBudget) "Warning: Over monthly budget limit!" else "Notice: Approaching monthly budget limit (80%+)",
+                        text = if (isOverBudget) "Warning: Over monthly budget limit by $overBudgetAmountText!" else "Notice: Approaching monthly budget limit (80%+)",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         color = if (isOverBudget) FinTrackTheme.palette.accentRed else Color(0xFFD97706)
                     )
@@ -167,7 +171,7 @@ fun AnalyticsScreen(
                     modifier = Modifier.size(145.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    BudgetDonutRing(progress = budgetProgress, isOverBudget = isOverBudget, modifier = Modifier.fillMaxSize())
+                    BudgetDonutRing(progress = budgetProgress, isOverBudget = isOverBudget, isBudgetSet = isBudgetSet, modifier = Modifier.fillMaxSize())
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = 14.dp)
@@ -213,7 +217,7 @@ fun AnalyticsScreen(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "${(budgetProgress * 100).toInt()}%",
+                        text = if (!isBudgetSet) "--" else "${(budgetProgress * 100).toInt()}%",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontSize = 32.sp,
                             fontWeight = FontWeight.Bold
@@ -222,18 +226,26 @@ fun AnalyticsScreen(
                         maxLines = 1
                     )
                     Text(
-                        text = "of monthly budget",
+                        text = if (!isBudgetSet) "No budget set" else "of monthly budget ($budgetText)",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = FinTrackTheme.palette.secondaryText,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "$remainingText remaining",
+                        text = when {
+                            !isBudgetSet -> "Set monthly limit below"
+                            isOverBudget -> "$overBudgetAmountText over limit"
+                            else -> "$remainingText remaining"
+                        },
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp).withTabularNumerals(),
-                        color = if (isOverBudget) FinTrackTheme.palette.accentRed else FinTrackTheme.palette.accentGreen,
+                        color = if (isOverBudget) FinTrackTheme.palette.accentRed
+                               else if (!isBudgetSet) FinTrackTheme.palette.secondaryText
+                               else FinTrackTheme.palette.accentGreen,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -331,7 +343,7 @@ fun AnalyticsScreen(
                     textStyle = TextStyle(color = FinTrackTheme.palette.primaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                     decorationBox = { inner ->
                         Box {
-                            if (monthlyBudgetText.isEmpty()) Text("Enter amount", color = FinTrackTheme.palette.secondaryText, fontSize = 15.sp)
+                            if (monthlyBudgetText.isEmpty()) Text("Enter amount (e.g. 500)", color = FinTrackTheme.palette.secondaryText, fontSize = 15.sp)
                             inner()
                         }
                     }
@@ -339,7 +351,8 @@ fun AnalyticsScreen(
                 Text(
                     text = "Save",
                     modifier = Modifier.clickable {
-                        monthlyBudgetText.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let(onSaveMonthlyBudget)
+                        val amount = monthlyBudgetText.toDoubleOrNull() ?: 0.0
+                        onSaveMonthlyBudget(amount.coerceAtLeast(0.0))
                     },
                     color = FinTrackTheme.palette.accentGreen,
                     fontWeight = FontWeight.Bold
@@ -404,6 +417,7 @@ fun AnalyticsScreen(
 private fun BudgetDonutRing(
     progress: Float,
     isOverBudget: Boolean = false,
+    isBudgetSet: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = FinTrackTheme.palette
@@ -411,7 +425,7 @@ private fun BudgetDonutRing(
         val strokeWidth = 11.dp.toPx()
         val dotOuterRadius = 10.dp.toPx()
         val maxElementMargin = maxOf(strokeWidth / 2f, dotOuterRadius) + 2.dp.toPx()
-        val sweep = progress.coerceIn(0f, 1f) * 360f
+        val sweep = if (!isBudgetSet) 0f else progress.coerceIn(0f, 1f) * 360f
         val startAngle = -90f
 
         val center = Offset(size.width / 2f, size.height / 2f)
@@ -424,44 +438,48 @@ private fun BudgetDonutRing(
             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
         )
 
-        val arcRect = Rect(
-            left = center.x - radius,
-            top = center.y - radius,
-            right = center.x + radius,
-            bottom = center.y + radius
-        )
+        if (isBudgetSet && sweep > 0f) {
+            val arcRect = Rect(
+                left = center.x - radius,
+                top = center.y - radius,
+                right = center.x + radius,
+                bottom = center.y + radius
+            )
 
-        val ringColor = if (isOverBudget) palette.accentRed else palette.accentGreen
+            val ringColor = if (isOverBudget) palette.accentRed else palette.accentGreen
 
-        drawArc(
-            color = ringColor,
-            startAngle = startAngle,
-            sweepAngle = sweep,
-            useCenter = false,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-            topLeft = arcRect.topLeft,
-            size = arcRect.size
-        )
+            drawArc(
+                color = ringColor,
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = false,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                topLeft = arcRect.topLeft,
+                size = arcRect.size
+            )
 
-        val endAngleRad = Math.toRadians((startAngle + sweep).toDouble())
-        val cx = center.x + (radius * cos(endAngleRad)).toFloat()
-        val cy = center.y + (radius * sin(endAngleRad)).toFloat()
+            if (sweep in 5f..355f) {
+                val endAngleRad = Math.toRadians((startAngle + sweep).toDouble())
+                val cx = center.x + (radius * cos(endAngleRad)).toFloat()
+                val cy = center.y + (radius * sin(endAngleRad)).toFloat()
 
-        drawCircle(
-            color = ringColor.copy(alpha = 0.35f),
-            radius = 10.dp.toPx(),
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            color = ringColor,
-            radius = 6.dp.toPx(),
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            color = palette.surface,
-            radius = 3.dp.toPx(),
-            center = Offset(cx, cy)
-        )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.35f),
+                    radius = 10.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    color = ringColor,
+                    radius = 6.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    color = palette.surface,
+                    radius = 3.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+            }
+        }
     }
 }
 
@@ -470,8 +488,10 @@ private fun BudgetCategoryRow(
     item: BudgetCategoryItem,
     onSaveTarget: (Double) -> Unit
 ) {
+    val isOver = item.targetAmount > 0 && item.spentAmount > item.targetAmount
     var targetText by remember(item.category, item.targetText) {
-        mutableStateOf(item.targetText.replace(Regex("[^0-9.]"), ""))
+        val digitsOnly = item.targetText.replace(Regex("[^0-9.]"), "")
+        mutableStateOf(if ((digitsOnly.toDoubleOrNull() ?: 0.0) > 0) digitsOnly else "")
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -498,10 +518,10 @@ private fun BudgetCategoryRow(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(item.progress)
+                    .fillMaxWidth(item.progress.coerceIn(0f, 1f))
                     .height(8.dp)
                     .clip(CircleShape)
-                    .background(FinTrackTheme.palette.accentGreen)
+                    .background(if (isOver) FinTrackTheme.palette.accentRed else FinTrackTheme.palette.accentGreen)
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
@@ -511,14 +531,14 @@ private fun BudgetCategoryRow(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             ).withTabularNumerals(),
-            color = FinTrackTheme.palette.primaryText,
+            color = if (isOver) FinTrackTheme.palette.accentRed else FinTrackTheme.palette.primaryText,
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier.weight(0.25f)
         )
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 50.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 50.dp, top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -533,12 +553,19 @@ private fun BudgetCategoryRow(
                 .background(FinTrackTheme.palette.mutedTrack)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             singleLine = true,
-            textStyle = TextStyle(color = FinTrackTheme.palette.primaryText, fontSize = 13.sp)
+            textStyle = TextStyle(color = FinTrackTheme.palette.primaryText, fontSize = 13.sp),
+            decorationBox = { inner ->
+                Box {
+                    if (targetText.isEmpty()) Text("No limit", color = FinTrackTheme.palette.secondaryText, fontSize = 13.sp)
+                    inner()
+                }
+            }
         )
         Text(
             "Save",
             modifier = Modifier.clickable {
-                targetText.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let(onSaveTarget)
+                val amount = targetText.toDoubleOrNull() ?: 0.0
+                onSaveTarget(amount.coerceAtLeast(0.0))
             },
             color = FinTrackTheme.palette.accentGreen,
             fontWeight = FontWeight.Bold

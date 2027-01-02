@@ -8,7 +8,6 @@ import com.example.fintrack.ui.model.BudgetCategoryItem
 import com.example.fintrack.ui.model.PaymentMethod
 import com.example.fintrack.ui.model.TransactionCategory
 import com.example.fintrack.ui.model.TransactionItem
-import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -60,6 +59,8 @@ data class ExpenseUiState(
     val selectedCategory: TransactionCategory? = null,
     val selectedIsIncome: Boolean? = null,
     val selectedPaymentMethod: PaymentMethod? = null,
+    val selectedRecurringOnly: Boolean = false,
+    val recurringTransactionIds: Set<String> = emptySet(),
     val currencyCode: String = "USD",
     val subscriptions: List<RecurringEntity> = emptyList(),
     val isLoading: Boolean = false,
@@ -96,16 +97,22 @@ data class ExpenseUiState(
         get() = formatCurrency(netCashFlow)
 
     val formattedTotalIncome: String
-        get() = formatCurrency(totalIncome)
+        get() = com.example.fintrack.ui.model.formatCurrencyAmount(totalIncome, currencyCode)
 
     val formattedTotalExpenses: String
-        get() = formatCurrency(totalExpenses)
+        get() = com.example.fintrack.ui.model.formatCurrencyAmount(totalExpenses, currencyCode)
+
+    val isBudgetSet: Boolean
+        get() = monthlyBudget > 0.0
 
     val budgetSpent: Double
         get() = periodTransactions.filterNot { it.isIncome }.sumOf { it.amount }
 
     val budgetRemaining: Double
         get() = (monthlyBudget - budgetSpent).coerceAtLeast(0.0)
+
+    val overBudgetAmount: Double
+        get() = if (isOverBudget) (budgetSpent - monthlyBudget).coerceAtLeast(0.0) else 0.0
 
     val budgetProgress: Float
         get() = if (monthlyBudget > 0) (budgetSpent / monthlyBudget).toFloat() else 0f
@@ -123,23 +130,19 @@ data class ExpenseUiState(
         get() = if (totalIncome > 0) ((netCashFlow / totalIncome) * 100).toFloat().coerceIn(-100f, 100f) else 0f
 
     val topSpendingCategory: BudgetCategoryItem?
-        get() = categoryBreakdown.filter { it.progress > 0 || it.amountText != "$0.00" }.maxByOrNull {
-            it.amountText.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0
-        }
+        get() = categoryBreakdown.maxByOrNull { it.spentAmount }
 
     val highestExpense: TransactionItem?
         get() = periodTransactions.filterNot { it.isIncome }.maxByOrNull { it.amount }
 
-    val formattedBudgetSpent: String get() = formatCurrency(budgetSpent)
-    val formattedBudget: String get() = formatCurrency(monthlyBudget)
-    val formattedBudgetRemaining: String get() = formatCurrency(budgetRemaining)
-    val formattedDailyAverage: String get() = formatCurrency(dailyAverageSpend)
-    val formattedHighestExpense: String get() = highestExpense?.let { formatCurrency(it.amount) } ?: formatCurrency(0.0)
+    val formattedBudgetSpent: String get() = com.example.fintrack.ui.model.formatCurrencyAmount(budgetSpent, currencyCode)
+    val formattedBudget: String get() = com.example.fintrack.ui.model.formatCurrencyAmount(monthlyBudget, currencyCode)
+    val formattedBudgetRemaining: String get() = com.example.fintrack.ui.model.formatCurrencyAmount(budgetRemaining, currencyCode)
+    val formattedOverBudgetAmount: String get() = com.example.fintrack.ui.model.formatCurrencyAmount(overBudgetAmount, currencyCode)
+    val formattedDailyAverage: String get() = com.example.fintrack.ui.model.formatCurrencyAmount(dailyAverageSpend, currencyCode)
+    val formattedHighestExpense: String get() = highestExpense?.let { com.example.fintrack.ui.model.formatCurrencyAmount(it.amount, currencyCode) } ?: com.example.fintrack.ui.model.formatCurrencyAmount(0.0, currencyCode)
 
     private fun formatCurrency(amount: Double): String {
-        val formatter = NumberFormat.getCurrencyInstance()
-        formatter.currency = runCatching { Currency.getInstance(currencyCode) }
-            .getOrDefault(Currency.getInstance("USD"))
-        return formatter.format(amount)
+        return com.example.fintrack.ui.model.formatCurrencyAmount(amount, currencyCode)
     }
 }

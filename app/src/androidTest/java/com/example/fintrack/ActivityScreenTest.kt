@@ -28,7 +28,7 @@ class ActivityScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Search title, merchant, or note").assertExists()
+        composeRule.onNodeWithText("Search merchants, notes, amounts").assertExists()
         composeRule.onNodeWithText("No transactions in this period yet.").assertIsDisplayed()
     }
 }
